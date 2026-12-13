@@ -1,3 +1,4 @@
+#include "Chime2Detector.h"
 #include <initializer_list>
 #include "Chime1Detector.h"
 #include "ToneFilter.h"
@@ -69,4 +70,18 @@ int main()
 		r.pairs(1, 15, 15);
 		assert(r.matches == (gap == 3));
 	}
+
+	for (int length : {15, 30, 44, 45, 60, 75, 76, 150}) {
+		Replay<Chime2Detector> r;
+		r.pairs(1, length, 29);
+		assert(r.matches == 0);
+		r.play(Tone::Low, 1);
+		r.play(Tone::Low, 200);
+		assert(r.matches == (length >= 45 && length <= 75));
+	}
+	Replay<Chime2Detector> longTone;
+	longTone.play(Tone::High, 60);
+	longTone.play(Tone::Mixed, 4);
+	longTone.play(Tone::Low, 30);
+	assert(longTone.matches == 1);
 }
