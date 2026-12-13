@@ -51,3 +51,18 @@ Spectrum ToneDetector::analyze(const int16_t *samples) const
 	float purity = energy > 0 ? 2 * (h + l) / (windowSize * energy) : 0;
 	return {h, l, energy / windowSize, purity};
 }
+
+// Consume one 10 ms block. No zero padding at startup or after data loss.
+bool ToneDetector::push(const int16_t *block, Spectrum &out)
+{
+	if (filled == windowSize) {
+		std::copy(frame + hopSize, frame + windowSize, frame);
+		filled -= hopSize;
+	}
+	std::copy_n(block, hopSize, frame + filled);
+	filled += hopSize;
+	if (filled < windowSize)
+		return false;
+	out = analyze(frame);
+	return true;
+}
