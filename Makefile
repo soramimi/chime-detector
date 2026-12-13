@@ -31,3 +31,10 @@ mnt:
 
 usb:
 	ls -l /dev/disk/by-path/ | grep -e "pci-.*-usb-.*-scsi-.*-part1"
+
+config_w:
+	python3 tools/configure.py build/pico_w/blink.uf2 --output firmware.uf2
+
+run_w:
+	sudo cp firmware.uf2 /mnt/pico
+	sudo sync
