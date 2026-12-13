@@ -14,8 +14,9 @@ def replay(name, signal, expected, starts=()):
     output = subprocess.check_output([root / "build/replay"], input=adc.tobytes())
     events = [tuple(map(int, line.split())) for line in output.splitlines()]
     print(name, events)
-    assert [kind for ms, kind in events] == expected, name
-    for (ms, kind), start in zip(events, starts):
+    assert [kind for ms, kind, event in events] == expected, name
+    assert [event for ms, kind, event in events if event] == expected[:1], name
+    for (ms, kind, event), start in zip(events, starts):
         assert 800 <= ms - start <= 1050, (name, ms, start)
 
 

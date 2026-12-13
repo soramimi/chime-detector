@@ -1,3 +1,4 @@
+#include "NotificationGate.h"
 #include "Chime2Detector.h"
 #include <initializer_list>
 #include "Chime1Detector.h"
@@ -84,4 +85,15 @@ int main()
 	longTone.play(Tone::Mixed, 4);
 	longTone.play(Tone::Low, 30);
 	assert(longTone.matches == 1);
+
+	NotificationGate gate(3);
+	using C = ChimeType;
+	assert(gate.update(C::Chime1) == C::Chime1);
+	assert(gate.update(C::Chime2) == C::Chime2);
+	assert(gate.update(C::Chime1) == C::None);
+	assert(gate.update(C::None) == C::None);
+	assert(gate.update(C::Chime1) == C::None);
+	assert(gate.update(C::None) == C::None);
+	assert(gate.update(C::None) == C::None);
+	assert(gate.update(C::Chime1) == C::Chime1);
 }
