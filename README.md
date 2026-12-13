@@ -1,8 +1,12 @@
 # chime-detector
 
-玄関インターフォンの2種類のチャイムを Raspberry Pi Pico / Pico 2 で識別するファームウェアです。音の高さと継続時間から種類を判定し、呼び出しごとに対応する LED を約2秒間点灯します。外部への通知機能はありません。
+玄関インターフォンの2種類のチャイムを Raspberry Pi Pico W / Pico / Pico 2 で識別するファームウェアです。音の高さと継続時間から種類を判定し、呼び出しごとに対応する LED を約2秒間点灯します。Pico W では LED 点灯時に UDP マルチキャストで検出結果を配信できます。
 
 ![全体像](docs/overview.jpg)
+
+## Pico W の Wi-Fi 通知
+
+[設定と受信の手順](tools/PICO_W.md) を参照してください。既定の配信先は 239.255.42.99、UDP ポート 5000 です。Wi-Fi の設定はビルド後に手元の PC で行います。
 
 ## 入出力
 
@@ -56,6 +60,19 @@ C++17 コンパイラと Python 3（NumPy、SciPy）が必要です。リポジ�
 ## ビルドと書き込み
 
 Pico SDK、CMake、Arm のクロスコンパイラ（`arm-none-eabi-gcc`）が必要です。以下では Pico SDK が `~/pico/pico-sdk` にあるものとします。ボードごとにビルド先を分けています。
+
+```sh
+# Raspberry Pi Pico W (RP2040)
+export PICO_SDK_PATH="$HOME/pico/pico-sdk"
+git -C "$PICO_SDK_PATH" submodule update --init lib/cyw43-driver lib/lwip
+make pico_w
+python3 tests/test_multicast.py
+python3 tools/configure.py build/pico_w/blink.uf2
+# 書き込み後、同じ LAN の PC で実行
+python3 tools/listen.py
+```
+
+Pico W では設定済みの `chime-private.uf2` を BOOTSEL モードでコピーします。以下は Wi-Fi を使わない機種向けです。
 
 ```sh
 # Raspberry Pi Pico (RP2040)
