@@ -33,18 +33,28 @@ public:
 		// Saturate well beyond the longest valid note.
 		if (age < 1000)
 			++age;
-		if (input == Tone::Mixed || input == Tone::Unknown) {
+		// Count abandoned 1-2 frame candidates as part of the gap.
+		// A new candidate can still complete after a full five-frame gap.
+		bool pitched = input == Tone::High || input == Tone::Low;
+		if (!pitched || input != candidate) {
+			if (count < 3)
+				gap += count;
 			count = 0;
-			if (++gap > 5)
-				*this = {};
-		} else {
-			gap = 0;
-			if (input != candidate) {
+			candidate = input;
+		}
+		if (!pitched)
+			++gap;
+		if (gap > 5) {
+			*this = {};
+			if (pitched) {
 				candidate = input;
-				count = 0;
+				count = age = 1;
 			}
+		} else if (pitched) {
 			if (count < 3)
 				++count;
+			if (count == 3)
+				gap = 0;
 			if (count == 3 && input != stable) {
 				unsigned previous = age - count;
 				stable = input;

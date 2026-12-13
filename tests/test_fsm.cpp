@@ -96,4 +96,14 @@ int main()
 	assert(gate.update(C::None) == C::None);
 	assert(gate.update(C::None) == C::None);
 	assert(gate.update(C::Chime1) == C::Chime1);
+
+	// Brief, unconfirmed spikes must not bridge a long interruption.
+	Replay<Chime2Detector> interrupted;
+	interrupted.play(Tone::High, 60);
+	for (int i = 0; i < 3; ++i) {
+		interrupted.play(Tone::Unknown, 3);
+		interrupted.play(Tone::High, 1);
+	}
+	interrupted.play(Tone::Low, 30);
+	assert(interrupted.matches == 0);
 }
