@@ -1,12 +1,16 @@
 
 NAME=chime-detector
 
-PICO_SDK_PATH=~/pico/pico-sdk
+PICO_SDK_PATH ?= $(HOME)/pico/pico-sdk
 PICO ?= $(shell ./findpico.rb)
 
 all:
 	-mkdir build
 	cd build; NAME=$(NAME) PICO_SDK_PATH=$(PICO_SDK_PATH) cmake ..; make
+
+pico_w:
+	NAME=blink cmake -S . -B build/pico_w -DPICO_BOARD=pico_w -DPICO_SDK_PATH="$(PICO_SDK_PATH)"
+	NAME=blink cmake --build build/pico_w
 
 pico2:
 	-mkdir build
