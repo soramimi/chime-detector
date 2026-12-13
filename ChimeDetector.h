@@ -15,7 +15,7 @@ public:
 		auto observation = filter.update(filter.classify(spectrum));
 		tone = observation.tone;
 		bool first = shortPattern.update(observation);
-		bool second = longPattern.update(observation);
+		bool second = longPattern.process(spectrum);
 		if (first)
 			return ChimeType::Chime1;
 		if (second)

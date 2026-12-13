@@ -4,7 +4,7 @@ import subprocess
 
 import numpy as np
 from scipy.io import wavfile
-from scipy.signal import resample_poly
+from scipy.signal import iirpeak, lfilter, resample_poly
 
 root = Path(__file__).resolve().parents[1]
 
@@ -16,7 +16,7 @@ def replay(name, signal, expected, starts=()):
     events = frames[frames[:, 1] != 0, :3].astype(int).tolist()
     if name == "chime2":
         for ms, _, _ in events:
-            # The event marks the 30th low frame. Compare two 200 ms windows.
+            # On the unmodified recording the event marks the 30th low frame. Compare two 200 ms windows.
             onset = ms // 10 - 30
             power = frames[onset:onset + 100, 4]
             decay = 10 * np.log10(power[80:].mean() / power[:20].mean())
@@ -37,6 +37,14 @@ for kind, starts in [(1, [0, 3230, 6490, 9710]), (2, [0, 7700])]:
     replay(f"chime{kind}", signal, expected, starts)
     replay("quiet", signal * .1, expected, starts)
     replay("noise", signal + rng.normal(0, .02, len(signal)), expected, starts)
+    if kind == 2:
+        # Model microphone response around the low note and one reflected path.
+        low = lfilter(*iirpeak(661, 12, fs=8000), signal)
+        for gain in [.95, .8, .7, .6, .5]:
+            replay(f"low gain {gain}", signal + (gain - 1) * low, expected)
+        for delay in range(25, 96, 10):
+            echo = np.pad(signal, (delay * 8, 0))[:len(signal)]
+            replay(f"echo {delay} ms", .6 * signal + .3 * echo, expected)
     for ratio in [99, 101]:
         replay("pitch and speed", resample_poly(signal, 100, ratio), expected)
     for factor in [.9, 1.1]:
@@ -53,3 +61,9 @@ for name, signal in [("silence", t*0), ("high", h), ("low", l), ("mixed", h+l),
                      ("white noise", rng.normal(0, .1, len(t))),
                      ("wrong period", np.where(t % .6 < .3, h, l))]:
     replay(name, signal, [])
+
+# A high note followed by an unchanging equal mixture is insufficient.
+replay("high then mixed", np.where(t < .6, h, h + l), [])
+replay("high then silence", np.where(t < .6, h, 0), [])
+replay("high then brief low", np.where(t < .6, h, np.where(t < .78, l, 0)), [])
+replay("late low dominance", np.where(t < .6, h, np.where(t < 2.1, h+l, l)), [])
