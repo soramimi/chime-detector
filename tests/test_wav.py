@@ -12,7 +12,15 @@ root = Path(__file__).resolve().parents[1]
 def replay(name, signal, expected, starts=()):
     adc = np.clip(np.rint(2048 + signal * 2048), 0, 4095).astype(np.int16)
     output = subprocess.check_output([root / "build/replay"], input=adc.tobytes())
-    events = [tuple(map(int, line.split())) for line in output.splitlines()]
+    frames = np.fromstring(output.decode(), sep=" ").reshape(-1, 5)
+    events = frames[frames[:, 1] != 0, :3].astype(int).tolist()
+    if name == "chime2":
+        for ms, _, _ in events:
+            # The event marks the 30th low frame. Compare two 200 ms windows.
+            onset = ms // 10 - 30
+            power = frames[onset:onset + 100, 4]
+            decay = 10 * np.log10(power[80:].mean() / power[:20].mean())
+            print(f"Low tone change at {ms} ms: {decay:.2f} dB")
     print(name, events)
     assert [kind for ms, kind, event in events] == expected, name
     assert [event for ms, kind, event in events if event] == expected[:1], name
@@ -29,6 +37,8 @@ for kind, starts in [(1, [0, 3230, 6490, 9710]), (2, [0, 7700])]:
     replay(f"chime{kind}", signal, expected, starts)
     replay("quiet", signal * .1, expected, starts)
     replay("noise", signal + rng.normal(0, .02, len(signal)), expected, starts)
+    for ratio in [99, 101]:
+        replay("pitch and speed", resample_poly(signal, 100, ratio), expected)
     for factor in [.9, 1.1]:
         # Stretch the envelope below using synthetic tones to preserve pitch.
         duration = int(1200 * factor)

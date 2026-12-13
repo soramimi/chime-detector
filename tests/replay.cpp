@@ -12,8 +12,8 @@ int main()
 		ms += 10;
 		auto match = detector.process(block);
 		auto event = gate.update(match);
-		if (match != ChimeType::None)
-			std::printf("%u %d %d\n", ms, int(match), int(event));
+		std::printf("%u %d %d %d %.8g\n", ms, int(match), int(event),
+		            int(detector.currentTone()), detector.lastSpectrum().lowPower);
 	}
 	return std::ferror(stdin) ? 1 : 0;
 }
