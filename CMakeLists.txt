@@ -14,6 +14,7 @@ pico_sdk_init()
 
 add_executable($ENV{NAME}
         main.cpp
+        ToneDetector.cpp
         )
 
 # Pull in our (to be renamed) simple get you started dependencies
