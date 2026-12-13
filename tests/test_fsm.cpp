@@ -1,5 +1,28 @@
+#include <initializer_list>
+#include "Chime1Detector.h"
 #include "ToneFilter.h"
 #include <cassert>
+
+template<class Detector>
+struct Replay {
+	ToneFilter filter;
+	Detector detector;
+	int matches = 0;
+
+	void play(Tone tone, int hops)
+	{
+		while (hops-- > 0)
+			matches += detector.update(filter.update(tone));
+	}
+
+	void pairs(int count, int high, int low)
+	{
+		while (count-- > 0) {
+			play(Tone::High, high);
+			play(Tone::Low, low);
+		}
+	}
+};
 
 int main()
 {
@@ -21,4 +44,29 @@ int main()
 	for (int i = 0; i < 6; ++i)
 		low = filter.update(Tone::Unknown);
 	assert(low.tone == Tone::Unknown);
+
+	Replay<Chime1Detector> shortTone;
+	shortTone.pairs(2, 15, 15);
+	shortTone.pairs(1, 15, 8);
+	assert(shortTone.matches == 0);
+	shortTone.play(Tone::Low, 1);
+	assert(shortTone.matches == 1);
+	shortTone.pairs(7, 15, 15);
+	assert(shortTone.matches == 1);
+	shortTone.play(Tone::Unknown, 6);
+	shortTone.pairs(3, 9, 15);
+	assert(shortTone.matches == 2);
+
+	for (int high : {8, 9, 14, 22, 23}) {
+		Replay<Chime1Detector> r;
+		r.pairs(3, high, 14);
+		assert(r.matches == (high == 14 || high == 22));
+	}
+	for (int gap : {3, 10}) {
+		Replay<Chime1Detector> r;
+		r.pairs(2, 15, 15);
+		r.play(Tone::Unknown, gap);
+		r.pairs(1, 15, 15);
+		assert(r.matches == (gap == 3));
+	}
 }
