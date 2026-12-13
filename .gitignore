@@ -1,2 +1,5 @@
 build/
 /qmake/.qtcreator/blink2.pro.user
+
+*.uf2
+tools/__pycache__/
