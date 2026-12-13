@@ -22,22 +22,9 @@ static uint16_t adc_buffer[ADC_BUFFER_CAPACITY];
 static uint adc_read_index;
 static uint adc_sample_count;
 
-static uint count_125us = 0;
-static uint64_t count_ms = 0;
-
 static bool sample_adc(repeating_timer_t *timer)
 {
 	(void)timer;
-	
-	if (count_125us < std::numeric_limits<decltype(count_125us)>::max()) {
-		count_125us++;
-	}
-	if (count_125us >= 8) {
-		count_125us -= 8;
-		if (count_ms < std::numeric_limits<decltype(count_ms)>::max()) {
-			count_ms++;
-		}
-	}
 	
 	const uint16_t sample = adc_read();
 	const uint write_index = (adc_read_index + adc_sample_count) % ADC_BUFFER_CAPACITY;
@@ -124,8 +111,19 @@ int main()
 			}
 			restore_interrupts(interrupt_state);
 		}
-		float hz850 = goertzel(n, goertzel_buffer, 8000, 850);
-		float hz660 = goertzel(n, goertzel_buffer, 8000, 660);
+		if (n < 3) {
+			continue;
+		}
+		// Apply the symmetric Hann window after restoring interrupts.
+		const float phase_step = PI2 / (n - 1);
+		for (int i = 0; i < n; ++i) {
+			const float weight = 0.5f * (1.0f - std::cos(phase_step * i));
+			goertzel_buffer[i] = static_cast<int16_t>(std::lround(goertzel_buffer[i] * weight));
+		}
+		// Compensate for the mean window weight to preserve the amplitude scale.
+		const float hann_gain = (n - 1) / (2.0f * n);
+		float hz850 = goertzel(n, goertzel_buffer, 8000, 850) / hann_gain;
+		float hz660 = goertzel(n, goertzel_buffer, 8000, 660) / hann_gain;
 		gpio_put(LED_PIN_A, hz850 > 100);
 		gpio_put(LED_PIN_B, hz660 > 100);
 	}

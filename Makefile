@@ -1,5 +1,6 @@
 
-NAME=blink
+NAME=chime-detector
+
 PICO_SDK_PATH=~/pico/pico-sdk
 PICO ?= $(shell ./findpico.rb)
 
