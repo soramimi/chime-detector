@@ -1,3 +1,6 @@
+#ifdef CHIME_WIFI
+#include "Multicast.h"
+#endif
 #include "NotificationGate.h"
 #include "hardware/adc.h"
 #include "hardware/sync.h"
@@ -56,12 +59,18 @@ int main()
 	adc_gpio_init(ADC_PIN);
 	adc_select_input(ADC_CHANNEL);
 
+#ifdef CHIME_WIFI
+	Multicast::init();
+#endif
 	repeating_timer_t timer;
 	if (!add_repeating_timer_us(-ADC_SAMPLE_PERIOD_US, sample_adc, nullptr, &timer))
 		panic("Failed to start ADC sampling timer");
 
 	uint64_t endA = 0, endB = 0;
 	while (true) {
+#ifdef CHIME_WIFI
+		Multicast::poll();
+#endif
 		int16_t block[ToneDetector::hopSize];
 		bool lost;
 		if (!take_block(block, lost)) {
@@ -79,5 +88,8 @@ int main()
 			endB = now + 2000000;
 		gpio_put(LED_PIN_A, now < endA);
 		gpio_put(LED_PIN_B, now < endB);
+#ifdef CHIME_WIFI
+		Multicast::notify(event);
+#endif
 	}
 }
