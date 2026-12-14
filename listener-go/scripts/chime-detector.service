@@ -1,0 +1,16 @@
+[Unit]
+Description=Chime detector email listener
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=testuser
+WorkingDirectory=/home/soramimi/chime-detector
+Environment="PATH=/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin"
+ExecStart=/bin/sh /home/testuser/chime-detector/run.sh
+Restart=on-failure
+RestartSec=10s
+
+[Install]
+WantedBy=multi-user.target
