@@ -80,9 +80,17 @@ func main() {
 	}
 	defer conn.Close()
 	log.Printf("Listening on %s:%d", *group, *port)
-	err = receive(conn, func(event, ip string) error {
-		return a.send(sender, recipient, event, ip)
-	})
+	queue := make(chan notification, 64)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		runWorker(queue, sender, recipient, func(message []byte) error {
+			return a.send(sender, recipient, message)
+		}, time.Sleep)
+	}()
+	err = receive(conn, queue)
+	close(queue)
+	<-done
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -122,13 +130,14 @@ func listen(group string, port int, local string) (*net.UDPConn, error) {
 	return net.ListenMulticastUDP("udp4", iface, &net.UDPAddr{IP: ip, Port: port})
 }
 
-func receive(conn *net.UDPConn, notify func(event, ip string) error) error {
+func receive(conn *net.UDPConn, queue chan<- notification) error {
 	var buf [1025]byte // 1024 バイトを超えるデータグラムは破棄する。
 	for {
 		n, peer, err := conn.ReadFromUDP(buf[:])
 		if err != nil {
 			return err
 		}
+		receivedAt := time.Now()
 		var message map[string]string
 		if n > 1024 || !utf8.Valid(buf[:n]) || json.Unmarshal(buf[:n], &message) != nil || len(message) != 1 {
 			continue
@@ -139,17 +148,16 @@ func receive(conn *net.UDPConn, notify func(event, ip string) error) error {
 		}
 		ip := peer.IP.String()
 		log.Println(ip, event)
-		if err := notify(event, ip); err != nil {
-			log.Printf("通知メール送信失敗: %v", err)
+		job := notification{event: event, ip: ip, receivedAt: receivedAt}
+		select {
+		case queue <- job:
+		default:
+			log.Printf("通知キュー満杯: %s %s %s", ip, event, receivedAt.Format(time.RFC3339Nano))
 		}
 	}
 }
 
-func (a account) send(from, to *mail.Address, event, ip string) error {
-	message, err := buildMessage(from, to, event, ip, time.Now())
-	if err != nil {
-		return err
-	}
+func (a account) send(from, to *mail.Address, message []byte) error {
 	conn, err := tls.DialWithDialer(&net.Dialer{Timeout: 10 * time.Second},
 		"tcp", net.JoinHostPort(a.host, a.port), &tls.Config{ServerName: a.host})
 	if err != nil {
@@ -182,7 +190,7 @@ func (a account) send(from, to *mail.Address, event, ip string) error {
 		return err
 	}
 	if err := w.Close(); err != nil {
-		return fmt.Errorf("メール送信失敗: %w", err)
+		return finalDataError(err)
 	}
 	// DATA が受理された後の切断エラーで再送しないようにする。
 	_ = client.Quit()
@@ -193,7 +201,7 @@ func buildMessage(from, to *mail.Address, event, ip string, receivedAt time.Time
 	body, err := json.Marshal(map[string]string{
 		"event":       event,
 		"source_ip":   ip,
-		"received_at": receivedAt.Format(time.RFC3339),
+		"received_at": receivedAt.Format(time.RFC3339Nano),
 	})
 	if err != nil {
 		return nil, err
