@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"io"
 	"maps"
 	"net"
@@ -29,15 +28,17 @@ func TestReceive(t *testing.T) {
 	if err := conn.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}
+	queue := make(chan notification, 8)
+	err = receive(conn, queue)
+	close(queue)
 	var got []string
-	err = receive(conn, func(event, ip string) error {
-		got = append(got, ip+" "+event)
-		if len(got) == 1 {
-			return errors.New("SMTP unavailable")
+	for job := range queue {
+		got = append(got, job.ip+" "+job.event)
+		if job.receivedAt.IsZero() {
+			t.Fatal("missing receive timestamp")
 		}
-		return conn.Close()
-	})
-	if !errors.Is(err, net.ErrClosed) || len(got) != 2 || got[0] != "127.0.0.1 chime1" || got[1] != "127.0.0.1 chime2" {
+	}
+	if ne, ok := err.(net.Error); !ok || !ne.Timeout() || len(got) != 2 || got[0] != "127.0.0.1 chime1" || got[1] != "127.0.0.1 chime2" {
 		t.Fatalf("received %v, error %v", got, err)
 	}
 }
