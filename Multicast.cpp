@@ -1,3 +1,4 @@
+#include "NotificationBurst.h"
 #include "Multicast.h"
 #include "pico/cyw43_arch.h"
 #include "lwip/udp.h"
@@ -21,6 +22,9 @@ ip_addr_t destination;
 uint16_t port;
 uint64_t nextAttempt;
 bool online;
+// NotificationGate spaces events of each type at least 10 seconds apart.
+NotificationBurst bursts[2];
+void sendPacket(const char *message);
 }
 
 void Multicast::init()
@@ -64,14 +68,29 @@ void Multicast::poll()
 		                                           CYW43_AUTH_WPA2_AES_PSK);
 		nextAttempt = now + (result == 0 ? 30000000 : 5000000);
 	}
+	for (auto &burst : bursts) {
+		const char *message = burst.takeDue(now);
+		if (online && message)
+			sendPacket(message);
+	}
 }
 
 void Multicast::notify(ChimeType event)
 {
-	if (!online || event == ChimeType::None)
+	if (!sender || event == ChimeType::None)
 		return;
-	const char *message = event == ChimeType::Chime1 ?
-		R"({"event":"chime1"})" : R"({"event":"chime2"})";
+	unsigned index = event == ChimeType::Chime1 ? 0 : 1;
+	auto &burst = bursts[index];
+	uint64_t now = time_us_64();
+	burst.start(index + 1, now);
+	const char *message = burst.takeDue(now);
+	if (online)
+		sendPacket(message);
+}
+
+namespace {
+void sendPacket(const char *message)
+{
 	auto length = std::strlen(message);
 	pbuf *packet = pbuf_alloc(PBUF_TRANSPORT, length, PBUF_RAM);
 	if (!packet)
@@ -79,4 +98,5 @@ void Multicast::notify(ChimeType event)
 	if (pbuf_take(packet, message, length) == ERR_OK)
 		udp_sendto(sender, packet, &destination, port);
 	pbuf_free(packet);
+}
 }

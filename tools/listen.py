@@ -17,6 +17,10 @@ def listen(group, port, interface):
                 message = json.loads(data.decode("utf-8"))
             except (ValueError, RecursionError):
                 continue
+            if isinstance(message, dict) and "timestamp" in message:
+                timestamp = message.pop("timestamp")
+                if type(timestamp) is not int or not 0 <= timestamp < 2**64:
+                    continue
             if message in ({"event": "chime1"}, {"event": "chime2"}):
                 print(peer[0], message["event"], flush=True)
 

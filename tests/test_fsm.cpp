@@ -4,6 +4,8 @@
 #include "Chime1Detector.h"
 #include "ToneFilter.h"
 #include <cassert>
+#include <cstring>
+#include "NotificationBurst.h"
 
 template<class Detector>
 struct Replay {
@@ -28,6 +30,18 @@ struct Replay {
 
 int main()
 {
+	NotificationBurst burst;
+	constexpr uint64_t start = 5000000000ULL;
+	assert(!burst.takeDue(start));
+	burst.start(1, start);
+	for (int i = 0; i < 10; ++i) {
+		auto due = start + i * 1000000;
+		assert(!burst.takeDue(due - 1));
+		auto packet = burst.takeDue(due);
+		assert(packet && std::strcmp(packet, R"({"event":"chime1","timestamp":5000000000})") == 0);
+	}
+	assert(!burst.takeDue(start + 10000000));
+
 	ToneFilter filter;
 	assert(filter.classify({2, 1, 1, .35f}) == Tone::Unknown);
 	assert(filter.classify({1, 1, 1, .5f}) == Tone::Mixed);

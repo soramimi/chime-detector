@@ -51,9 +51,13 @@ void printEvent(json_tokener *parser, const char *data, int length, in_addr peer
 	if (!message)
 		return;
 
-	json_object *event = nullptr;
+	json_object *event = nullptr, *timestamp = nullptr;
 	if (json_object_is_type(message, json_type_object) &&
-	    json_object_object_length(message) == 1 &&
+	    (json_object_object_length(message) == 1 ||
+	     (json_object_object_length(message) == 2 &&
+	      json_object_object_get_ex(message, "timestamp", &timestamp) &&
+	      json_object_is_type(timestamp, json_type_int) &&
+	      json_object_get_int64(timestamp) >= 0)) &&
 	    json_object_object_get_ex(message, "event", &event) &&
 	    json_object_is_type(event, json_type_string)) {
 		std::string_view name(json_object_get_string(event), json_object_get_string_len(event));

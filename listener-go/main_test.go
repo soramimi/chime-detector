@@ -7,6 +7,9 @@ import (
 	"maps"
 	"net"
 	"net/mail"
+	"os"
+	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 )
@@ -17,10 +20,19 @@ func TestReceive(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	for _, data := range []string{
+	packets := []string{
 		"bad", `{"event":"other"}`, `{"event":"chime1","extra":1}`, `{"Event":"chime1"}`,
 		`{"event":"chime1"}`, `{"event":"chime2"}`,
-	} {
+		`{"event":"chime1","timestamp":null}`, `{"event":"chime1","timestamp":-1}`,
+		`{"event":"chime1","timestamp":1,"extra":1}`,
+		`{"event":"chime1","timestamp":5000000000}`,
+		`{"event":"chime2","timestamp":5000000001}`,
+	}
+	for i := 0; i < 9; i++ {
+		packets = append(packets, `{"event":"chime1","timestamp":5000000000}`)
+	}
+	packets = append(packets, `{"event":"chime1","timestamp":5000000002}`)
+	for _, data := range packets {
 		if _, err := conn.WriteToUDP([]byte(data), conn.LocalAddr().(*net.UDPAddr)); err != nil {
 			t.Fatal(err)
 		}
@@ -38,7 +50,8 @@ func TestReceive(t *testing.T) {
 			t.Fatal("missing receive timestamp")
 		}
 	}
-	if ne, ok := err.(net.Error); !ok || !ne.Timeout() || len(got) != 2 || got[0] != "127.0.0.1 chime1" || got[1] != "127.0.0.1 chime2" {
+	one, two := "127.0.0.1 chime1", "127.0.0.1 chime2"
+	if ne, ok := err.(net.Error); !ok || !ne.Timeout() || !slices.Equal(got, []string{one, two, one, two, one}) {
 		t.Fatalf("received %v, error %v", got, err)
 	}
 }
@@ -68,5 +81,68 @@ func TestJSONMessage(t *testing.T) {
 	want := map[string]string{"event": "chime2", "source_ip": "192.168.1.42", "received_at": "2026-12-14T20:30:00+09:00"}
 	if !maps.Equal(got, want) {
 		t.Fatal(got)
+	}
+}
+
+func TestLoadMailConfig(t *testing.T) {
+	dir := t.TempDir()
+	config := filepath.Join(dir, "config.ini")
+	file := filepath.Join(dir, "mailaccount.ini")
+	write := func(path, text string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	loadMailConfig := func(path string) (mailConfig, error) {
+		settings, err := readSettings(path)
+		if err != nil {
+			return mailConfig{}, err
+		}
+		return settings.loadMailConfig()
+	}
+	write(file, "host = mail.example.com\nport = 465\nusername = testuser\npassword = testpass\n")
+	for _, path := range []string{file, "mailaccount.ini"} {
+		write(config, "; comment\n[other]\nsend=ignored\n[mail]\nsend = "+path+"\nfrom = sender@example.com\nto = recipient@example.com\n")
+		cfg, err := loadMailConfig(config)
+		if err != nil || cfg.from.Address != "sender@example.com" || cfg.to.Address != "recipient@example.com" || cfg.account != (account{"mail.example.com", "465", "testuser", "testpass"}) {
+			t.Fatalf("loadMailConfig failed: %v", err)
+		}
+	}
+	const addresses = "from=a@example.com\nto=b@example.com\n"
+	const header = "[mail]\nsend=mailaccount.ini\n"
+	for _, text := range []string{
+		"send=mailaccount.ini\n" + addresses, "[mail]\nsend=\n" + addresses, "[mail]\nsend=missing\n" + addresses,
+		header + addresses + "send=mailaccount.ini", header + "from=a@example.com", header + "to=b@example.com",
+		header + "from=bad\nto=b@example.com", header + "from=a@example.com\nto=bad",
+		header + addresses + "to=c@example.com", header + addresses + "from=c@example.com",
+	} {
+		write(config, text)
+		if _, err := loadMailConfig(config); err == nil {
+			t.Errorf("accepted %q", text)
+		}
+	}
+}
+
+func TestLogPath(t *testing.T) {
+	dir := t.TempDir()
+	config := filepath.Join(dir, "config.ini")
+	for _, tc := range []struct {
+		data, want string
+		invalid    bool
+	}{
+		{"[mail]\npath=ignored", "", false},
+		{"[logging]\npath = events.log\n[mail]\nsend=account.ini", filepath.Join(dir, "events.log"), false},
+		{"[logging]\npath=/tmp/chime-detector.log", "/tmp/chime-detector.log", false},
+		{"[logging]\npath= ", "", true},
+		{"[logging]\npath=a\npath=b", "", true},
+	} {
+		if err := os.WriteFile(config, []byte(tc.data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := readSettings(config)
+		if (err != nil) != tc.invalid || cfg.logPath != tc.want {
+			t.Errorf("%q: path=%q err=%v", tc.data, cfg.logPath, err)
+		}
 	}
 }

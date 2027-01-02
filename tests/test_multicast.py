@@ -44,9 +44,12 @@ class MulticastTest(unittest.TestCase):
             timer.start()
             try:
                 self.assertIn("Listening", proc.stdout.readline())
-                for name in ["chime1", "chime2"]:
-                    message = ('{"event":"' + name + '"}').encode()
-                    self.assertIn(message + b"\0", self.firmware)
+                template = b'{"event":"chime%u","timestamp":%llu}'
+                self.assertIn(template, self.firmware)
+                for name, message in [
+                    ("chime1", b'{"event":"chime1"}'),
+                    ("chime2", b'{"event":"chime2","timestamp":5000000000}'),
+                ]:
                     sender.sendto(message, ("239.255.42.99", port))
                     self.assertEqual(proc.stdout.readline().strip(), "127.0.0.1 " + name)
             finally:
