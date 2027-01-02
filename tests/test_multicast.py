@@ -46,6 +46,8 @@ class MulticastTest(unittest.TestCase):
                 self.assertIn("Listening", proc.stdout.readline())
                 template = b'{"event":"chime%u","timestamp":%llu}'
                 self.assertIn(template, self.firmware)
+                self.assertIn(b'{"event":"heartbeat","timestamp":%llu}', self.firmware)
+                sender.sendto(b'{"event":"heartbeat","timestamp":100}', ("239.255.42.99", port))
                 for name, message in [
                     ("chime1", b'{"event":"chime1"}'),
                     ("chime2", b'{"event":"chime2","timestamp":5000000000}'),

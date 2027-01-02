@@ -178,33 +178,18 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	conn, err := listen(*group, *port, *local)
-	if err != nil {
-		log.Fatal(err)
+	if !net.ParseIP(*group).To4().IsMulticast() || *port < 1 || *port > 65535 || net.ParseIP(*local).To4() == nil {
+		log.Fatal("マルチキャスト IPv4 アドレス、ポート、または受信インターフェースが不正です")
 	}
-	defer conn.Close()
-	log.Printf("Listening on %s:%d", *group, *port)
 	queue := make(chan notification, 64)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		runWorker(queue, cfg.from, cfg.to, func(message []byte) error {
-			return cfg.account.send(cfg.from, cfg.to, message)
-		}, time.Sleep)
-	}()
-	err = receive(conn, queue)
-	close(queue)
-	<-done
-	if err != nil {
-		log.Fatal(err)
-	}
+	go runWorker(queue, cfg.from, cfg.to, func(message []byte) error {
+		return cfg.account.send(cfg.from, cfg.to, message)
+	}, time.Sleep)
+	monitor(*group, *port, *local, queue)
 }
 
 func listen(group string, port int, local string) (*net.UDPConn, error) {
 	ip := net.ParseIP(group).To4()
-	if !ip.IsMulticast() || port < 1 || port > 65535 {
-		return nil, fmt.Errorf("マルチキャスト IPv4 アドレスまたはポートが不正です: %s:%d", group, port)
-	}
 	var iface *net.Interface
 	if local != "0.0.0.0" {
 		addr := net.ParseIP(local).To4()
@@ -234,13 +219,19 @@ func listen(group string, port int, local string) (*net.UDPConn, error) {
 	return net.ListenMulticastUDP("udp4", iface, &net.UDPAddr{IP: ip, Port: port})
 }
 
-func receive(conn *net.UDPConn, queue chan<- notification) error {
-	type packetID struct {
-		ip        string
-		timestamp uint64
-	}
-	var recent [256]packetID
-	next := 0
+type packetID struct {
+	ip        string
+	timestamp uint64
+}
+
+// Keep history across socket replacements and read deadlines.
+type receiver struct {
+	recent    [256]packetID
+	next      int
+	heartbeat heartbeatMonitor
+}
+
+func (r *receiver) receive(conn *net.UDPConn, queue chan<- notification) error {
 	var buf [1025]byte // 1024 バイトを超えるデータグラムは破棄する。
 	for {
 		n, peer, err := conn.ReadFromUDP(buf[:])
@@ -253,7 +244,7 @@ func receive(conn *net.UDPConn, queue chan<- notification) error {
 			continue
 		}
 		var event string
-		if json.Unmarshal(message["event"], &event) != nil || (event != "chime1" && event != "chime2") {
+		if json.Unmarshal(message["event"], &event) != nil || (event != "chime1" && event != "chime2" && event != "heartbeat") {
 			continue
 		}
 		ip := peer.IP.String()
@@ -264,11 +255,15 @@ func receive(conn *net.UDPConn, queue chan<- notification) error {
 			if len(message) != 2 || err != nil {
 				continue
 			}
-			id.timestamp = timestamp
-			if slices.Contains(recent[:], id) {
+			if event == "heartbeat" {
+				r.heartbeat.received(receivedAt)
 				continue
 			}
-		} else if len(message) != 1 {
+			id.timestamp = timestamp
+			if slices.Contains(r.recent[:], id) {
+				continue
+			}
+		} else if len(message) != 1 || event == "heartbeat" {
 			continue
 		}
 		log.Println(ip, event)
@@ -277,8 +272,8 @@ func receive(conn *net.UDPConn, queue chan<- notification) error {
 		case queue <- job:
 			// 満杯で破棄した場合は次の再送を受け付ける。
 			if stamped {
-				recent[next] = id
-				next = (next + 1) % len(recent)
+				r.recent[r.next] = id
+				r.next = (r.next + 1) % len(r.recent)
 			}
 		default:
 			log.Printf("通知キュー満杯: %s %s %s", ip, event, receivedAt.Format(time.RFC3339Nano))

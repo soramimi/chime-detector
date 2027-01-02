@@ -41,7 +41,7 @@ func TestReceive(t *testing.T) {
 		t.Fatal(err)
 	}
 	queue := make(chan notification, 8)
-	err = receive(conn, queue)
+	err = new(receiver).receive(conn, queue)
 	close(queue)
 	var got []string
 	for job := range queue {
@@ -143,6 +143,55 @@ func TestLogPath(t *testing.T) {
 		cfg, err := readSettings(config)
 		if (err != nil) != tc.invalid || cfg.logPath != tc.want {
 			t.Errorf("%q: path=%q err=%v", tc.data, cfg.logPath, err)
+		}
+	}
+}
+
+func TestHeartbeatMonitor(t *testing.T) {
+	start := time.Now()
+	h := heartbeatMonitor{last: start}
+	for _, tc := range []struct {
+		seconds        int
+		warned, rejoin bool
+	}{
+		{89, false, false}, {90, true, false}, {119, true, false}, {120, true, true}, {121, true, false}, {239, true, false}, {240, true, true},
+	} {
+		if h.check(start.Add(time.Duration(tc.seconds)*time.Second)) != tc.rejoin || h.warned != tc.warned {
+			t.Fatalf("unexpected state at %ds", tc.seconds)
+		}
+	}
+	h.received(start.Add(241 * time.Second))
+	if h.warned || h.check(start.Add(300*time.Second)) {
+		t.Fatal("heartbeat did not reset monitor")
+	}
+}
+
+func TestReceiverRejoin(t *testing.T) {
+	var r receiver
+	q := make(chan notification, 8)
+	for i := 0; i < 2; i++ {
+		conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		packets := []string{`{"event":"heartbeat"}`, `{"event":"heartbeat","timestamp":-1}`, `{"event":"chime1","timestamp":12}`}
+		if i == 1 {
+			packets = append(packets, `{"event":"heartbeat","timestamp":12}`)
+		}
+		for _, packet := range packets {
+			if _, err := conn.WriteToUDP([]byte(packet), conn.LocalAddr().(*net.UDPAddr)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := conn.SetReadDeadline(time.Now().Add(100 * time.Millisecond)); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.receive(conn, q); !os.IsTimeout(err) {
+			t.Fatal(err)
+		}
+		if r.heartbeat.last.IsZero() != (i == 0) || len(q) != 1 {
+			t.Fatalf("round %d: heartbeat=%v queue=%d", i, r.heartbeat.last, len(q))
 		}
 	}
 }

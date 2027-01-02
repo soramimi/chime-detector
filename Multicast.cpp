@@ -22,9 +22,9 @@ ip_addr_t destination;
 uint16_t port;
 uint64_t nextAttempt;
 bool online;
-// NotificationGate spaces events of each type at least 10 seconds apart.
-NotificationBurst bursts[2];
-void sendPacket(const char *message);
+NotificationQueue notifications;
+uint64_t retryAfter;
+bool sendPacket(const char *message);
 }
 
 void Multicast::init()
@@ -56,47 +56,45 @@ void Multicast::poll()
 	if (!sender)
 		return;
 	cyw43_arch_poll();
-	bool up = cyw43_tcpip_link_status(&cyw43_state, CYW43_ITF_STA) == CYW43_LINK_UP;
+	const int status = cyw43_tcpip_link_status(&cyw43_state, CYW43_ITF_STA);
+	const bool up = status == CYW43_LINK_UP;
+	const uint64_t now = time_us_64();
 	if (online != up) {
 		online = up;
 		cyw43_arch_gpio_put(CYW43_WL_GPIO_LED_PIN, up);
-		nextAttempt = 0;
+		nextAttempt = retryAfter = 0;
+		if (up)
+			notifications.connected(now);
 	}
-	uint64_t now = time_us_64();
-	if (!online && now >= nextAttempt) {
+	if (online) {
+		notifications.poll(now, sendPacket);
+		return;
+	}
+	// Give association and DHCP time to complete, but retry explicit failures early.
+	if (now >= nextAttempt || (status < 0 && now >= retryAfter)) {
 		int result = cyw43_arch_wifi_connect_async(settings.ssid, settings.password,
 		                                           CYW43_AUTH_WPA2_AES_PSK);
-		nextAttempt = now + (result == 0 ? 30000000 : 5000000);
-	}
-	for (auto &burst : bursts) {
-		const char *message = burst.takeDue(now);
-		if (online && message)
-			sendPacket(message);
+		retryAfter = now + 3000000;
+		nextAttempt = result == 0 ? now + 15000000 : retryAfter;
 	}
 }
 
 void Multicast::notify(ChimeType event)
 {
-	if (!sender || event == ChimeType::None)
-		return;
-	unsigned index = event == ChimeType::Chime1 ? 0 : 1;
-	auto &burst = bursts[index];
-	uint64_t now = time_us_64();
-	burst.start(index + 1, now);
-	const char *message = burst.takeDue(now);
-	if (online)
-		sendPacket(message);
+	if (sender && event != ChimeType::None)
+		notifications.enqueue(event == ChimeType::Chime1 ? 1 : 2, time_us_64());
 }
 
 namespace {
-void sendPacket(const char *message)
+bool sendPacket(const char *message)
 {
 	auto length = std::strlen(message);
 	pbuf *packet = pbuf_alloc(PBUF_TRANSPORT, length, PBUF_RAM);
 	if (!packet)
-		return;
-	if (pbuf_take(packet, message, length) == ERR_OK)
-		udp_sendto(sender, packet, &destination, port);
+		return false;
+	bool sent = pbuf_take(packet, message, length) == ERR_OK &&
+	            udp_sendto(sender, packet, &destination, port) == ERR_OK;
 	pbuf_free(packet);
+	return sent;
 }
 }

@@ -30,17 +30,44 @@ struct Replay {
 
 int main()
 {
-	NotificationBurst burst;
+	NotificationQueue notifications;
 	constexpr uint64_t start = 5000000000ULL;
-	assert(!burst.takeDue(start));
-	burst.start(1, start);
-	for (int i = 0; i < 10; ++i) {
-		auto due = start + i * 1000000;
-		assert(!burst.takeDue(due - 1));
-		auto packet = burst.takeDue(due);
-		assert(packet && std::strcmp(packet, R"({"event":"chime1","timestamp":5000000000})") == 0);
-	}
-	assert(!burst.takeDue(start + 10000000));
+	constexpr uint64_t second = 1000000;
+	assert(notifications.enqueue(1, start));
+	assert(notifications.enqueue(2, start + 10 * second));
+	const auto reconnect = start + 60 * second;
+	notifications.connected(reconnect);
+	int attempts = 0, secondType = 0, heartbeats = 0;
+	uint64_t now = reconnect;
+	auto send = [&](const char *packet) {
+		if (std::strstr(packet, "heartbeat")) {
+			assert(now == reconnect + heartbeats * 30 * second);
+			++heartbeats;
+			return true;
+		}
+		if (std::strstr(packet, "chime1")) {
+			assert(std::strcmp(packet, R"({"event":"chime1","timestamp":5000000000})") == 0);
+			assert(now == reconnect + 10000 + attempts * second);
+			return ++attempts > 2; // two local UDP failures before 10 successes
+		}
+		assert(std::strcmp(packet, R"({"event":"chime2","timestamp":5010000000})") == 0);
+		++secondType;
+		return true;
+	};
+	for (; now <= reconnect + 60 * second; now += 1000)
+		notifications.poll(now, send);
+	assert(heartbeats == 3 && attempts == 12 && secondType == 10);
+
+	NotificationQueue expired;
+	for (unsigned i = 0; i < 64; ++i)
+		assert(expired.enqueue(1, start));
+	assert(!expired.enqueue(2, start));
+	expired.poll(start + 300 * second, [](const char *packet) {
+		assert(std::strstr(packet, "heartbeat"));
+		return true;
+	});
+	expired.poll(start + 301 * second, [](const char *) { assert(false); return false; });
+	assert(expired.enqueue(2, start + 301 * second));
 
 	ToneFilter filter;
 	assert(filter.classify({2, 1, 1, .35f}) == Tone::Unknown);

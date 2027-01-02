@@ -3,7 +3,7 @@
 entry:
 
 
-main: main.go notification.go go.mod
+main: main.go monitor.go notification.go go.mod
 	go build -o main .
 
 install: main

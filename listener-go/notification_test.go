@@ -63,7 +63,7 @@ func TestReceiveWhileWorkerBlocked(t *testing.T) {
 	defer peer.Close()
 	q := make(chan notification, 1)
 	received := make(chan error, 1)
-	go func() { received <- receive(conn, q); close(q) }()
+	go func() { received <- new(receiver).receive(conn, q); close(q) }()
 	started := make(chan struct{})
 	release := make(chan struct{})
 	done := make(chan struct{})
